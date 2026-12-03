@@ -1,0 +1,10 @@
+name = "parasite-indexing-engine"
+compatibility_date = "2026-12-03"
+pages_build_output_dir = "./public"
+
+[[r2_buckets]]
+binding = "DATA"
+bucket_name = "parasite-index-json"
+
+[vars]
+APP_NAME = "Parasite Indexing Engine"
