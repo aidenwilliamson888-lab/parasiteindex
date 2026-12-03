@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parasite Indexing Engine</title>
+<style>
+:root{font-family:Inter,system-ui,Arial,sans-serif;color:#e8edf5;background:#10151d}*{box-sizing:border-box}body{margin:0}header{padding:24px max(20px,calc((100% - 1100px)/2));background:#171f2b;border-bottom:1px solid #2b3748}h1{margin:0 0 6px;font-size:25px}header p{margin:0;color:#aab7c8}.wrap{max-width:1100px;margin:24px auto;padding:0 18px}.panel{background:#171f2b;border:1px solid #2b3748;border-radius:14px;padding:18px;margin:14px 0}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}input,textarea,button{font:inherit;border-radius:8px;border:1px solid #3a4a60;padding:10px;background:#0f1620;color:#e8edf5}input{min-width:240px}textarea{width:100%;min-height:170px;resize:vertical}button{background:#2563eb;border:0;cursor:pointer;font-weight:650}button.secondary{background:#334155}button:disabled{opacity:.5;cursor:wait}.muted{color:#9aa9bc;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.stat{padding:12px;background:#101720;border-radius:10px}.stat b{display:block;font-size:23px}.batch{border-top:1px solid #2b3748;padding:12px 0}.links a{color:#8db8ff;margin-right:14px}.status{white-space:pre-wrap;background:#0b1119;padding:12px;border-radius:8px;max-height:240px;overflow:auto}.good{color:#86efac}.warn{color:#fbbf24}small{color:#9aa9bc}
+</style></head><body>
+<header><h1>Parasite Indexing Engine</h1><p>Batch URL checks · RSS distribution · public discovery assets</p></header>
+<main class="wrap">
+<section class="panel">
+ <div class="row"><label>Admin token <input id="token" type="password" placeholder="ADMIN_TOKEN"></label><button class="secondary" id="saveToken">Save token</button><span class="muted">Stored in this browser session only.</span></div>
+</section>
+<section class="panel">
+ <h2>Create URL batch</h2><p class="muted">Up to 1,000 HTTP(S) URLs per batch. One URL per line. Existing URLs are detected across earlier batches.</p>
+ <textarea id="urls" placeholder="https://example.com/page-1&#10;https://example.com/page-2"></textarea>
+ <div class="row" style="margin-top:12px"><button id="create">Create batch</button><span id="createMsg" class="muted"></span></div>
+</section>
+<section class="panel"><h2>Dashboard</h2><div class="grid" id="stats"></div><div id="batches"></div></section>
+<section class="panel"><h2>Activity</h2><div id="log" class="status">Ready.</div></section>
+<section class="panel"><h3>Important</h3><p class="muted">This tool supports discovery and technical checks. It cannot guarantee Google indexing. PubSubHubbub acceptance is not proof of crawling or indexing. Only submit URLs you are authorized to promote.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let token=sessionStorage.getItem('pie_token')||'';
+$('token').value=token;
+$('saveToken').onclick=()=>{token=$('token').value.trim();sessionStorage.setItem('pie_token',token);log('Token saved for this session.')};
+function log(s){$('log').textContent=new Date().toLocaleTimeString()+'  '+s+'\n'+$('log').textContent}
+async function api(path,opts={}){opts.headers={...(opts.headers||{}),'Authorization':'Bearer '+token,'Content-Type':'application/json'};let r=await fetch(path,opts);let d=await r.json().catch(()=>({error:'Invalid server response'}));if(!r.ok)throw Error(d.error||('HTTP '+r.status));return d}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function refresh(){try{let d=await api('/api/batches');$('stats').innerHTML=`<div class="stat"><b>${d.totalBatches}</b><small>Batches</small></div><div class="stat"><b>${d.totalUrls}</b><small>Unique URLs stored</small></div><div class="stat"><b>${d.totalChecked}</b><small>Checks completed</small></div>`;$('batches').innerHTML=d.batches.map(b=>`<div class="batch"><b>${esc(b.name)}</b> <small>${esc(b.id)}</small><p class="muted">${b.total} URLs · ${b.checked} checked · ${esc(b.status)}</p><div class="links"><a href="/feed/${encodeURIComponent(b.id)}.xml" target="_blank">RSS feed</a><a href="/feed/${encodeURIComponent(b.id)}.html" target="_blank">Discovery HTML</a><a href="#" data-process="${esc(b.id)}">Process next chunk</a><a href="#" data-auto="${esc(b.id)}">Auto process batch</a><a href="#" data-json="${esc(b.id)}">Export JSON</a></div><div class="row" style="margin-top:8px"><input data-fb="${esc(b.id)}" placeholder="FeedBurner URL" value="${esc(b.feedburnerUrl||'')}" style="min-width:320px"><button class="secondary" data-savefb="${esc(b.id)}">Save FeedBurner URL</button></div></div>`).join('')||'<p class="muted">No batches yet.</p>';document.querySelectorAll('[data-process]').forEach(a=>a.onclick=async e=>{e.preventDefault();await processBatch(a.dataset.process)});document.querySelectorAll('[data-json]').forEach(a=>a.onclick=async e=>{e.preventDefault();let x=await api('/api/batch/'+encodeURIComponent(a.dataset.json));download(JSON.stringify(x,null,2),a.dataset.json+'.json','application/json')});
+ document.querySelectorAll('[data-auto]').forEach(a=>a.onclick=async e=>{e.preventDefault();await autoProcess(a.dataset.auto)});
+ document.querySelectorAll('[data-savefb]').forEach(a=>a.onclick=async e=>{e.preventDefault();try{let v=document.querySelector(`[data-fb="${a.dataset.savefb}"]`).value.trim();await api('/api/feedburner/'+encodeURIComponent(a.dataset.savefb),{method:'POST',body:JSON.stringify({url:v})});log('Saved FeedBurner URL for '+a.dataset.savefb);await refresh()}catch(err){log(err.message)}})}catch(e){log(e.message)}}
+function download(s,n,t){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([s],{type:t}));a.href=u;a.download=n;a.click();URL.revokeObjectURL(u)}
+$('create').onclick=async()=>{let lines=$('urls').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!lines.length)return; if(lines.length>1000){$('createMsg').textContent='Maximum 1,000 URLs per batch.';return}$('create').disabled=true;try{let d=await api('/api/batches',{method:'POST',body:JSON.stringify({urls:lines})});$('createMsg').textContent=`Created ${d.batch.id}: ${d.batch.total} URLs`;log('Created '+d.batch.id);$('urls').value='';await refresh()}catch(e){$('createMsg').textContent=e.message;log(e.message)}finally{$('create').disabled=false}};
+async function processBatch(id){let d=await api('/api/process/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({limit:10})});log(`${id}: processed ${d.processed}, remaining ${d.remaining}; RSS generated; hub ping: ${d.hub.status}`);await refresh();return d}
+async function autoProcess(id){if(!confirm('Automatically process this batch in chunks until complete?'))return;let total=0;try{while(true){let d=await processBatch(id);total+=d.processed;if(!d.remaining||!d.processed)break}log(`Auto processing finished for ${id}. Checked ${total} URLs.`)}catch(e){log('Auto processing paused: '+e.message)}}
+refresh();
+</script></body></html>
